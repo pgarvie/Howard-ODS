@@ -1,0 +1,76 @@
+name: Build PLEXIS ODS (VST3 / AU)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      # Controle rapide du coeur DSP (signaux synthetiques) avant le long build JUCE
+      - name: Build and run DSP tests
+        run: |
+          cmake --build build --config Release --target OdsDspTests
+          ./build/Release/OdsDspTests.exe
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target PlexisODS_VST3 --parallel
+
+      - name: Zip VST3
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build/PlexisODS_artefacts/Release/VST3/PLEXIS ODS.vst3" -DestinationPath "PLEXIS-ODS-VST3-Windows.zip"
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: PLEXIS-ODS-VST3-Windows
+          path: PLEXIS-ODS-VST3-Windows.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (Universal Binary arm64 + x86_64)
+        run: cmake -S . -B build -G Xcode -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+
+      - name: Build and run DSP tests
+        run: |
+          cmake --build build --config Release --target OdsDspTests
+          ./build/Release/OdsDspTests
+
+      - name: Build VST3 and AU
+        run: |
+          cmake --build build --config Release --target PlexisODS_VST3 --parallel
+          cmake --build build --config Release --target PlexisODS_AU --parallel
+
+      - name: Verify Universal Binary
+        run: lipo -info "build/PlexisODS_artefacts/Release/VST3/PLEXIS ODS.vst3/Contents/MacOS/PLEXIS ODS"
+
+      - name: Zip bundles (ditto keeps bundle structure)
+        run: |
+          ditto -c -k --keepParent "build/PlexisODS_artefacts/Release/VST3/PLEXIS ODS.vst3" PLEXIS-ODS-VST3-macOS.zip
+          ditto -c -k --keepParent "build/PlexisODS_artefacts/Release/AU/PLEXIS ODS.component" PLEXIS-ODS-AU-macOS.zip
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: PLEXIS-ODS-VST3-macOS-Universal
+          path: PLEXIS-ODS-VST3-macOS.zip
+          if-no-files-found: error
+
+      - name: Upload AU
+        uses: actions/upload-artifact@v4
+        with:
+          name: PLEXIS-ODS-AU-macOS-Universal
+          path: PLEXIS-ODS-AU-macOS.zip
+          if-no-files-found: error

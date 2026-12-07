@@ -1,0 +1,6 @@
+build/
+.vs/
+.idea/
+*.zip
+.DS_Store
+__pycache__/
