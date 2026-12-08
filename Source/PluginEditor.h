@@ -1,6 +1,6 @@
 // =============================================================================
 //  PLEXIS ODS - PluginEditor.h
-//  Facade : INPUTS | PREAMP | OVERDRIVE | POWER AMP, + panneau "INTERNALS" (trimpots).
+//  Facade : INPUTS | PREAMP | OVERDRIVE | POWER AMP, + tiroir : SIGNAL CLEANER & GATE (a gauche) et INTERNALS (trimpots).
 // =============================================================================
 #pragma once
 #include "PluginProcessor.h"
@@ -46,6 +46,7 @@ private:
 
     // internals
     Knob inputTrim, fetTrim, odTrimmer, piBalance, bias, sag, outputLevel;
+    Knob rumbling, harsh, gateThreshold, gateRange;      // SIGNAL CLEANER & GATE
     juce::ComboBox osBox;
     std::unique_ptr<ComboAtt> osAtt;
     juce::TextButton internalsButton { "INTERNALS" };
@@ -55,7 +56,7 @@ private:
     std::vector<juce::Rectangle<float>> sectionRects;
     std::vector<juce::String> sectionTitles;
     std::vector<Text> texts;
-    juce::Rectangle<float> faceplate, grilleRect, platePlate, internalsRect;
+    juce::Rectangle<float> faceplate, grilleRect, platePlate, internalsRect, cleanerRect;
     juce::Point<float> jackCentre;
     juce::Image tolex, grille;
 

@@ -33,6 +33,11 @@ inline constexpr const char* power50    = "power_50w";      // false = 100W, tru
 inline constexpr const char* piBalance  = "pi_balance";
 inline constexpr const char* biasMa     = "bias_ma";
 inline constexpr const char* sag        = "sag";
+// SIGNAL CLEANER & GATE (outils de confort, hors circuit Dumble)
+inline constexpr const char* rumbling    = "rumbling_hz";    // passe-haut 12 dB/oct, 20 Hz = Off
+inline constexpr const char* harsh       = "harsh_hz";       // passe-bas 12 dB/oct, 20 kHz = Off
+inline constexpr const char* gateThresh  = "gate_threshold"; // dB, -90 = Off
+inline constexpr const char* gateRange   = "gate_range";     // attenuation maximale, dB
 // GLOBAL
 inline constexpr const char* outputLevel = "output_level";
 inline constexpr const char* oversampling = "oversampling"; // 2x / 4x / 8x
@@ -85,6 +90,20 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     v.push_back (std::make_unique<AudioParameterFloat> (id (ids::biasMa), "Bias", NormalisableRange<float> (25.0f, 45.0f, 0.1f), 33.5f,
                  AudioParameterFloatAttributes().withLabel ("mA")));
     v.push_back (std::make_unique<AudioParameterFloat> (id (ids::sag), "Sag", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.5f));
+
+    // Cleaner & Gate : valeurs par defaut transparentes (Off)
+    {
+        NormalisableRange<float> rr (20.0f, 250.0f, 0.1f);  rr.setSkewForCentre (70.0f);
+        v.push_back (std::make_unique<AudioParameterFloat> (id (ids::rumbling), "Rumbling", rr, 20.0f,
+                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return x <= 20.05f ? String ("Off") : String (roundToInt (x)) + " Hz"; })));
+        NormalisableRange<float> hr (4000.0f, 20000.0f, 10.0f);  hr.setSkewForCentre (10000.0f);
+        v.push_back (std::make_unique<AudioParameterFloat> (id (ids::harsh), "Harsh", hr, 20000.0f,
+                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return x >= 19990.0f ? String ("Off") : String (x / 1000.0f, 1) + " kHz"; })));
+        v.push_back (std::make_unique<AudioParameterFloat> (id (ids::gateThresh), "Gate Threshold", NormalisableRange<float> (-90.0f, 0.0f, 0.1f), -90.0f,
+                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return x <= -89.5f ? String ("Off") : String (x, 1) + " dB"; })));
+        v.push_back (std::make_unique<AudioParameterFloat> (id (ids::gateRange), "Gate Range", NormalisableRange<float> (0.0f, 60.0f, 0.1f), 40.0f,
+                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return String (x, 0) + " dB"; })));
+    }
 
     db (ids::outputLevel, "Output", -24.0f, 12.0f, 0.0f);
     v.push_back (std::make_unique<AudioParameterChoice> (id (ids::oversampling), "Oversampling", StringArray { "2x", "4x", "8x" }, 1));

@@ -53,8 +53,6 @@ public:
         hpX = vdQ; hpY = 0.0;
     }
 
-    void resetState() noexcept { vs = idQ * c.Rs; hpX = vdQ; hpY = 0.0; }
-
     double quiescentDrainVoltage() const noexcept { return vdQ; }
     double smallSignalGain() const noexcept
     {

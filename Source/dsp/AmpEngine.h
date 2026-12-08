@@ -12,6 +12,7 @@
 #include "Oversampler.h"
 #include "PowerAmp.h"
 #include "PreampSection.h"
+#include "SignalTools.h"
 
 namespace ods::dsp
 {
@@ -23,6 +24,9 @@ struct AmpParams
     bool   halfPower = false;
     double piBalance = 0.0, biasMa = 33.5, sag = 0.5;
     double outputDb = 0.0;
+    // Outils de confort (transparents a leurs valeurs par defaut)
+    double gateThresholdDb = -90.0, gateRangeDb = 40.0;   // <= -89.5 dB : gate Off
+    double rumblingHz = 20.0, harshHz = 20000.0;          // 20 Hz / 20 kHz : filtres Off
 };
 
 class AmpEngine
@@ -35,6 +39,8 @@ public:
     {
         baseFs = sampleRate;
         os.prepare (sampleRate, log2Oversampling);
+        gate.prepare (sampleRate);
+        cleaner.prepare (sampleRate);
         preamp.prepare (os.osRate());
         power.prepare (os.osRate());
         setParams (params);
@@ -64,6 +70,10 @@ public:
         power.setPiBalance (p.piBalance);
         power.setBiasMa (p.biasMa);
         power.setSag (p.sag);
+        gate.setThresholdDb (p.gateThresholdDb);
+        gate.setRangeDb (p.gateRangeDb);
+        cleaner.setRumbling (p.rumblingHz);
+        cleaner.setHarsh (p.harshHz);
         inGain  = std::pow (10.0, p.inputTrimDb / 20.0) * kFullScaleVolts;
         outGain = std::pow (10.0, p.outputDb / 20.0);
     }
@@ -77,13 +87,16 @@ public:
 
         for (int i = 0; i < n; ++i)
         {
-            double y = os.process (double (in[i]) * inGain, core);
+            double x = gate.process (double (in[i]));        // tete de chaine
+            x = cleaner.processLow (x);                      // Rumbling (avant le preampli)
+            double y = os.process (x * inGain, core);
             if (! isFiniteValue (y) || std::fabs (y) > 1.0e3)
             {
                 // Garde-fou : divergence numerique -> reinitialisation douce.
-                os.reset(); preamp.softReset(); power.resetState();
+                os.reset(); preamp.prepare (os.osRate()); power.prepare (os.osRate()); setParams (params);
                 y = 0.0;
             }
+            y = cleaner.processHigh (y);                     // Harsh (fin de chaine)
             out[i] = float (y * outGain);
         }
     }
@@ -94,6 +107,8 @@ private:
     double baseFs = 44100.0;
     AmpParams params;
     Oversampler os;
+    NoiseGate gate;
+    Cleaner cleaner;
     PreampSection preamp;
     PowerAmp power;
     double inGain = AmpEngine::kFullScaleVolts, outGain = 1.0;

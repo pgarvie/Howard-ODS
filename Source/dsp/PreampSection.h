@@ -141,14 +141,6 @@ public:
 
     void reset() noexcept { prepare (fs); }
 
-    // Remise a zero legere (thread audio) : etats au repos, sans resolution de point de polarisation.
-    void softReset() noexcept
-    {
-        v1a.resetState(); v1b.resetState(); v2a.resetState(); v2b.resetState();
-        jfet.resetState();
-        stack.reset(); volume.reset();
-    }
-
     // Acces pour les tests / diagnostic
     const TriodeStage& stageV1A() const noexcept { return v1a; }
     const TriodeStage& stageV1B() const noexcept { return v1b; }

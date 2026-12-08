@@ -128,7 +128,6 @@ public:
         const double cathodeFb = (c.Ck > 0.0) ? 1.0 : (1.0 + gm * c.Rk);
         smallSignalGain = -gm * Rac / ((1.0 + ga * Rac) * cathodeFb);
         const double Cin = c.Cgk + c.Cgp * (1.0 + std::fabs (smallSignalGain));
-        cinMiller = Cin;
         GrFb = (c.Rfb > 0.0) ? (1.0 + std::fabs (smallSignalGain)) / c.Rfb : 0.0;
 
         // Compagnons : etat initial = point de repos DC.
@@ -139,19 +138,6 @@ public:
         capCc .prepare (c.Cc,   T, ep);
 
         Rs = RsInit;
-        refreshSource();
-        refreshPlateLinear();
-    }
-
-    // Retour au point de repos sans re-resoudre le point de polarisation (leger, sans allocation).
-    void resetState() noexcept
-    {
-        vk = vkQ;  ep = c.epTarget;  vgLast = 0.0;
-        capIn .prepare (cinMiller, T, 0.0);
-        capBp .prepare (c.Cbp,    T, 0.0);
-        capPl .prepare (c.Cpl,    T, ep);
-        capSn .prepare (c.Csn,    T, ep);
-        capCc .prepare (c.Cc,     T, ep);
         refreshSource();
         refreshPlateLinear();
     }
@@ -178,7 +164,7 @@ public:
         if (vg - vk > -0.6)
         {
             // f(vg) = num0 - G1*vg - Gleak*vg - Ig(vg-vk) ;  Newton monotone depuis la droite
-            for (int it = 0; it < 6; ++it)
+            for (int it = 0; it < 12; ++it)
             {
                 double d;
                 c.tube.grid (vg - vk, ig, d);
@@ -186,7 +172,7 @@ public:
                 const double fp = -(G1 + Gleak) - d;
                 const double dx = f / fp;
                 vg -= dx;
-                if (std::fabs (dx) < 1.0e-5) break;
+                if (std::fabs (dx) < 1.0e-7) break;
             }
             double dummy;
             c.tube.grid (vg - vk, ig, dummy);
@@ -202,7 +188,7 @@ public:
         double lo = 1.0e-3, hi = B * 1.5 + 50.0;
         double x  = clampd (ep, lo, hi);
         double ipLast = 0.0;
-        for (int it = 0; it < 8; ++it)
+        for (int it = 0; it < 20; ++it)
         {
             const auto pe = c.tube.plate (x, vgk);
             ipLast = pe.ip;
@@ -210,15 +196,11 @@ public:
             const double fp = -invRp - pe.dIp_dEp - Gtot;
             if (f > 0.0) lo = x; else hi = x;
             double xn = x - f / fp;
-            // Garde-fou (bissection) seulement pour un grand pas qui sort du crochet. Un pas minuscule
-            // (solution deja atteinte, typique au repos) est accepte : sinon on bissectait 20 fois pour rien.
-            if (std::fabs (xn - x) >= 1.0e-6 && ! (xn > lo && xn < hi)) xn = 0.5 * (lo + hi);
-            else if (xn < lo) xn = lo;
-            else if (xn > hi) xn = hi;
+            if (! (xn > lo && xn < hi)) xn = 0.5 * (lo + hi);   // garde-fou (bissection)
             const double dx = xn - x;
             x = xn;
             ipLast += pe.dIp_dEp * dx;          // Ip au point converge (evite une evaluation de plus)
-            if (std::fabs (dx) < 1.0e-5) break;
+            if (std::fabs (dx) < 1.0e-6) break;
         }
         ep = x;
 
@@ -267,7 +249,7 @@ private:
     double kTau = 0.0;
     double Rs = 33.0e3, G1 = 0.0, GrFb = 0.0;
     double invRp = 1.0e-5, snubScale = 0.0, snubG = 0.0, coupScale = 1.0, coupG = 0.0;
-    double smallSignalGain = -50.0, cinMiller = 0.0;
+    double smallSignalGain = -50.0;
     TrapCap capIn, capBp, capPl, capSn, capCc;
 };
 

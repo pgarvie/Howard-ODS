@@ -522,56 +522,89 @@ static void testEngineAndCpu()
 }
 
 // ---------------------------------------------------------------------------
-//  [9] Temps reel : remises a zero legeres, bascules sans calcul lourd
+//  [10] Chauffe supprimee, Cleaner et Noise Gate
 // ---------------------------------------------------------------------------
-static void testRealtime()
+static double rmsOf (const std::vector<double>& v, size_t a, size_t b)
 {
-    std::printf ("[10] Temps reel : soft reset, bascule 50/100 W, plafond de Newton\n");
-    const double fs = 176400.0;
-    auto drive = [] (double t) { return 0.3 * std::sin (2.0 * kPi * 196.0 * t) + 0.1 * std::sin (2.0 * kPi * 2800.0 * t); };
+    double s = 0; for (size_t i = a; i < b; ++i) s += v[i] * v[i];
+    return std::sqrt (s / double (b - a));
+}
 
-    {   // un soft reset apres un fort signal redonne exactement le comportement d'un etage neuf
-        PreampSection a, b; PreampParams pp; pp.volume = 0.7; pp.odOn = true; pp.fetInput = true;
-        a.prepare (fs); b.prepare (fs); a.setParams (pp); b.setParams (pp); a.snapControls(); b.snapControls();
-        for (int i = 0; i < 20000; ++i) a.process (3.0 * drive (i / fs));      // sature fort, etats deplaces
-        a.softReset();
-        double maxd = 0, pk = 0;
-        for (int i = 0; i < 20000; ++i)
-        {
-            const double x = 0.2 * drive (i / fs);
-            const double ya = a.process (x), yb = b.process (x);
-            maxd = std::max (maxd, std::fabs (ya - yb)); pk = std::max (pk, std::fabs (yb));
-        }
-        std::printf ("    preampli : ecart soft reset / neuf = %.2e V (crete %.1f V)\n", maxd, pk);
-        CHECK (maxd < 1.0e-6 * pk + 1.0e-9, "soft reset preampli : ecart %g", maxd);
-    }
-    {   // puissance : resetState = prepare, sans resimulation
-        PowerAmp a, b; a.prepare (fs); b.prepare (fs); a.setMaster (0.8); b.setMaster (0.8);
-        for (int i = 0; i < 30000; ++i) a.process (40.0 * drive (i / fs));
-        a.resetState();
-        double maxd = 0;
-        for (int i = 0; i < 20000; ++i) { const double x = 5.0 * drive (i / fs); maxd = std::max (maxd, std::fabs (a.process (x) - b.process (x))); }
-        std::printf ("    puissance : ecart resetState / neuf = %.2e\n", maxd);
-        CHECK (maxd < 1.0e-9, "resetState puissance : ecart %g", maxd);
-    }
-    {   // bascule 50 W : silence parfaitement stable juste apres (plus de chauffe simulee)
-        PowerAmp p; p.prepare (fs); p.setMaster (0.5); p.setHalfPower (true);
+static void testTools()
+{
+    std::printf ("[10] Chauffe supprimee, Cleaner (Rumbling / Harsh) et Noise Gate\n");
+    const double fs = 48000.0;
+
+    {   // bascule 50 W / reset : repos stable, sans chauffe simulee
+        const double fsOs = 192000.0;
+        PowerAmp p; p.prepare (fsOs); p.setMaster (0.5); p.setHalfPower (true);
         double pk = 0, dv = 0; const double vb0 = p.supplyVoltage();
-        for (int i = 0; i < int (0.3 * fs); ++i) { pk = std::max (pk, std::fabs (p.process (0.0))); dv = std::max (dv, std::fabs (p.supplyVoltage() - vb0)); }
+        for (int i = 0; i < int (0.3 * fsOs); ++i) { pk = std::max (pk, std::fabs (p.process (0.0))); dv = std::max (dv, std::fabs (p.supplyVoltage() - vb0)); }
         std::printf ("    apres bascule 50 W : sortie au silence %.1e, derive B+ %.1e V\n", pk, dv);
         CHECK (pk < 1.0e-6 && dv < 1.0e-3, "repos stable apres bascule (%g, %g)", pk, dv);
     }
-    {   // le moteur complet survit a une entree geante / NaN (garde-fou leger)
-        ods::dsp::AmpEngine e; e.prepare (48000.0, 2); AmpParams ap; e.setParams (ap);
-        std::vector<float> in (4800, 1.0e6f), out (4800), sil (48000, 0.0f), o2 (48000);
+    {   // Off = echantillon renvoye tel quel, a l'identique
+        NoiseGate g; g.prepare (fs); g.setThresholdDb (-90.0); g.setRangeDb (40.0);
+        Cleaner c; c.prepare (fs); c.setRumbling (20.0); c.setHarsh (20000.0);
+        bool same = true; std::mt19937 rng (7); std::uniform_real_distribution<double> u (-1.0, 1.0);
+        for (int i = 0; i < 20000; ++i) { const double x = u (rng); same = same && g.process (x) == x && c.processLow (x) == x && c.processHigh (x) == x; }
+        CHECK (same, "gate / Rumbling / Harsh a Off : sortie differente de l'entree");
+    }
+    auto sineGain = [&] (bool hp, double fc, double f)
+    {   // gain en dB d'un filtre a la frequence f
+        Cleaner c; c.prepare (fs); if (hp) c.setRumbling (fc); else c.setHarsh (fc);
+        std::vector<double> y; const int n = int (fs);
+        for (int i = 0; i < n; ++i) { const double x = std::sin (2.0 * kPi * f * i / fs); y.push_back (hp ? c.processLow (x) : c.processHigh (x)); }
+        return 20.0 * std::log10 (rmsOf (y, n / 2, size_t (n)) / (1.0 / std::sqrt (2.0)));
+    };
+    {
+        const double g0 = sineGain (true, 120.0, 120.0), g1 = sineGain (true, 120.0, 60.0), g2 = sineGain (true, 120.0, 1000.0);
+        std::printf ("    Rumbling 120 Hz : a 120 Hz %.1f dB, a 60 Hz %.1f dB (attendu ~-12), a 1 kHz %.2f dB\n", g0, g1, g2);
+        CHECK (std::fabs (g0 + 3.0) < 0.2 && std::fabs (g1 + 12.0) < 1.0 && std::fabs (g2) < 0.1, "Rumbling : %g %g %g", g0, g1, g2);
+        const double h0 = sineGain (false, 4000.0, 4000.0), h1 = sineGain (false, 4000.0, 8000.0), h2 = sineGain (false, 4000.0, 500.0);
+        std::printf ("    Harsh 4 kHz : a 4 kHz %.1f dB, a 8 kHz %.1f dB (attendu ~-12 a -14, bilineaire), a 500 Hz %.2f dB\n", h0, h1, h2);
+        CHECK (std::fabs (h0 + 3.0) < 0.3 && std::fabs (h1 + 13.0) < 2.0 && std::fabs (h2) < 0.1, "Harsh : %g %g %g", h0, h1, h2);
+    }
+    {   // noise gate : souffle sous le seuil coupe de "range" dB, signal au-dessus intact, ouverture < 1 ms
+        NoiseGate g; g.prepare (fs); g.setThresholdDb (-50.0); g.setRangeDb (40.0);
+        std::mt19937 rng (3); std::normal_distribution<double> nd (0.0, 1.0);
+        const double hiss = std::pow (10.0, -70.0 / 20.0);                // ~ -70 dBFS RMS, 20 dB sous le seuil
+        std::vector<double> in, out;
+        auto push = [&] (double x) { in.push_back (x); out.push_back (g.process (x)); };
+        for (int i = 0; i < int (2.0 * fs); ++i) push (hiss * nd (rng));                                          // 2 s de souffle
+        const size_t burstStart = in.size();
+        for (int i = 0; i < int (0.5 * fs); ++i) push (0.2 * std::sin (2.0 * kPi * 196.0 * i / fs) + hiss * nd (rng)); // note
+        for (int i = 0; i < int (1.0 * fs); ++i) push (0.2 * std::exp (-i / (0.15 * fs)) * std::sin (2.0 * kPi * 196.0 * i / fs) + hiss * nd (rng)); // declin
+        const size_t tail = in.size();
+        for (int i = 0; i < int (1.5 * fs); ++i) push (hiss * nd (rng));                                          // souffle apres
+        const double attHiss = 20.0 * std::log10 (rmsOf (out, size_t (1.2 * fs), burstStart) / rmsOf (in, size_t (1.2 * fs), burstStart));
+        const double attAfter = 20.0 * std::log10 (rmsOf (out, tail + size_t (0.9 * fs), out.size()) / rmsOf (in, tail + size_t (0.9 * fs), out.size()));
+        const double passNote = 20.0 * std::log10 (rmsOf (out, burstStart + 240, burstStart + 24000) / rmsOf (in, burstStart + 240, burstStart + 24000));
+        // ouverture : gain a 1 ms apres le debut de la note
+        NoiseGate g2; g2.prepare (fs); g2.setThresholdDb (-50.0); g2.setRangeDb (40.0);
+        for (int i = 0; i < int (fs); ++i) g2.process (hiss * nd (rng));
+        int tOpen = -1; for (int i = 0; i < 480; ++i) { g2.process (0.2 * std::sin (2.0 * kPi * 196.0 * i / fs)); if (tOpen < 0 && g2.currentGain() > 0.9) tOpen = i; }
+        std::printf ("    gate : souffle %.1f dB (range 40), note %.2f dB, souffle apres decl. %.1f dB, ouverture a 90 %% en %.2f ms\n",
+                     attHiss, passNote, attAfter, 1000.0 * tOpen / fs);
+        CHECK (std::fabs (attHiss + 40.0) < 2.0, "gate : attenuation du souffle %g", attHiss);
+        CHECK (std::fabs (passNote) < 0.5, "gate : la note doit passer intacte (%g dB)", passNote);
+        CHECK (std::fabs (attAfter + 40.0) < 2.0, "gate : refermeture apres la note (%g)", attAfter);
+        CHECK (tOpen >= 0 && 1000.0 * tOpen / fs < 1.0, "gate : ouverture < 1 ms (%d echantillons)", tOpen);
+        // pas de pompage sur le declin : peu de transitions ouvert/ferme
+        NoiseGate g3; g3.prepare (fs); g3.setThresholdDb (-50.0); g3.setRangeDb (40.0);
+        int trans = 0; bool last = g3.isOpen();
+        for (int i = 0; i < int (3.0 * fs); ++i) { g3.process (0.2 * std::exp (-i / (0.3 * fs)) * std::sin (2.0 * kPi * 196.0 * i / fs)); if (g3.isOpen() != last) { ++trans; last = g3.isOpen(); } }
+        std::printf ("    gate : declin de note -> %d transition(s) ouvert/ferme\n", trans);
+        CHECK (trans <= 1, "gate : pompage (%d transitions)", trans);
+    }
+    {   // le moteur complet reste stable et fini avec gate + filtres actifs
+        ods::dsp::AmpEngine e; e.prepare (48000.0, 2); AmpParams ap; ap.gateThresholdDb = -60.0; ap.gateRangeDb = 60.0; ap.rumblingHz = 150.0; ap.harshHz = 6000.0;
+        e.setParams (ap);
+        std::vector<float> in (48000), out (48000); std::mt19937 rng (5); std::normal_distribution<float> nd (0.0f, 0.01f);
+        for (size_t i = 0; i < in.size(); ++i) in[i] = 0.2f * std::sin (2.0f * float (kPi) * 196.0f * float (i) / 48000.0f) + nd (rng);
         e.processBlock (in.data(), out.data(), int (in.size()));
-        in[10] = std::numeric_limits<float>::quiet_NaN();
-        e.processBlock (in.data(), out.data(), int (in.size()));
-        e.processBlock (sil.data(), o2.data(), int (sil.size()));
-        double tail = 0; bool fin = true;
-        for (size_t i = 24000; i < o2.size(); ++i) { tail = std::max (tail, double (std::fabs (o2[i]))); fin = fin && std::isfinite (o2[i]); }
-        std::printf ("    entree geante + NaN : sortie finie = %d, queue apres 0,5 s = %.1e\n", int (fin), tail);
-        CHECK (fin && tail < 1.0e-3, "recuperation apres entree geante (%g)", tail);
+        bool fin = true; double pk = 0; for (float v : out) { fin = fin && std::isfinite (v); pk = std::max (pk, double (std::fabs (v))); }
+        CHECK (fin && pk > 0.01, "moteur complet avec gate/filtres (fini=%d, crete %g)", int (fin), pk);
     }
 }
 
@@ -587,7 +620,7 @@ int main()
     testStability();
     testPowerAmp();
     testEngineAndCpu();
-    testRealtime();
+    testTools();
     std::printf ("\n=== %d verifications reussies, %d echecs ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

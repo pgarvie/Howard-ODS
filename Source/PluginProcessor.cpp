@@ -42,6 +42,10 @@ ods::dsp::AmpParams PlexisOdsProcessor::readParams() const
     a.biasMa    = raw (biasMa);
     a.sag       = raw (sag);
     a.outputDb  = raw (outputLevel);
+    a.rumblingHz = raw (rumbling);
+    a.harshHz    = raw (harsh);
+    a.gateThresholdDb = raw (gateThresh);
+    a.gateRangeDb     = raw (gateRange);
     return a;
 }
 

@@ -3,7 +3,7 @@
 Plugin VST3 (Windows), JUCE 8 + CMake, modélisation « white-box » de la tête d'ampli.
 Tête seule : pas de baffle ni d'IR.
 
-## État (v0.4.1 — préampli + puissance + interface, optimisation temps réel)
+## État (v0.5.0 — moteur v0.4.0 + Cleaner + Noise Gate)
 
 | Module | État |
 |---|---|
@@ -14,7 +14,7 @@ Tête seule : pas de baffle ni d'IR.
 | Oversampling polyphase demi-bande 2x/4x/8x | fait |
 | APVTS complet (y compris paramètres de l'étage de puissance) | fait |
 | Étage de puissance : V3 (paire à queue commune, PI Balance), 4x 6L6GC (bias, écrans 470R, 50/100 W), transfo de sortie, contre-réaction + Presence, sag du B+ | fait (`PowerAmp.h`) |
-| Interface : façade noire, chicken-heads blancs, mini-switchs chromés, voyants, panneau INTERNALS (trimpots, oversampling) | fait (`PluginEditor`, `UI/OdsLookAndFeel.h`) |
+| Interface : façade noire, chicken-heads blancs, mini-switchs chromés, voyants, tiroir INTERNALS (Signal Cleaner & Gate, trimpots, oversampling) | fait (`PluginEditor`, `UI/OdsLookAndFeel.h`) |
 
 ## Arborescence
 
@@ -36,6 +36,7 @@ PLEXIS-ODS/
 │     ├─ Tonestack.h (+ .inc généré)# tonestack ODS + réseau Volume/Bright/Deep
 │     ├─ Oversampler.h
 │     ├─ PreampSection.h            # chaîne V1A → tonestack → V1B → OD
+│     ├─ SignalTools.h              # Noise Gate + Cleaner (Rumbling / Harsh)
 │     ├─ PowerAmp.h                 # V3 + 6L6GC + transfo + NFB + sag
 │     └─ AmpEngine.h
 ├─ tools/EditorSnapshot.cpp         # rend l'interface en PNG (option ODS_BUILD_SNAPSHOT)
@@ -61,24 +62,15 @@ PLEXIS-ODS/
 - **Sag** : alimentation B+ = source Rsrc (100 Ω nominal, ×0,25 à ×2 avec le paramètre Sag) + réservoir 47 µF ; le B+ est recalé à 440 V au repos quelle que soit la configuration.
 - **Contre-réaction** : secondaire → grille B de V3 (β = 0,012) ; **Presence** réduit la part haute fréquence du retour.
 
-## Temps réel (v0.4.1)
+## v0.5.0 : retour au moteur v0.4.0, Cleaner et Noise Gate
 
-Mesures sur un banc par bloc de 512 échantillons à 48 kHz, 4x, OD actif (budget = 10,7 ms), avant → après :
-
-| Cas | Avant | Après |
-|---|---|---|
-| Jeu continu (moyenne) | 4,5 ms | 3,7 ms |
-| Bascule 50/100 W (pire bloc) | 96 % du budget | 32 % |
-| Changement d'oversampling (pire bloc) | 188 % | 60 % |
-| Coût CPU, 4x (test [8]) | 43 % d'un cœur | 31 % |
-
-Ce qui a réellement causé les pics :
-- **Chauffe du transfo** : `PowerAmp::warmUp()` simulait 0,12 s de silence (21 000 échantillons à 4x) à chaque bascule 50/100 W, changement d'oversampling ou reset. Les états initiaux sont déjà exactement le point de repos (sortie identique bit à bit avec ou sans cette simulation) : supprimée.
-- **Bissection inutile dans la plaque** : quand Newton tombait exactement sur le bord du crochet (cas typique au repos), le garde-fou bissectait 20 fois (5 % des résolutions). Ce cas est corrigé. Résultat : plus rapide **et** plus exact (écart de −173 dB par rapport à une résolution à 1e-11, contre −67 dB avant).
-- **Garde-fou de divergence** : un soft reset (`softReset()` / `resetState()`) remplace `prepare()`, sans résolution de point de polarisation ni chauffe.
-- Plafonds de Newton : 20 → 8 (plaque), 12 → 6 (grille), tolérance 1e-5. Des plafonds de 6 / 4 comme proposés dégraderaient le son (écart de −113 dB à −4 dB selon la tolérance) tant que le solveur n'est pas réécrit.
-
-Essais sans effet, non retenus : `std::pow` remplacé par une approximation rapide (21 % **plus lent** que la libm), `-mavx2 -mfma` / `/arch:AVX2` (aucun gain : le solveur est séquentiel, et ces flags plantent sur un CPU sans AVX2 — option `ODS_AVX2`, désactivée par défaut), `-ffast-math` (2 %, dans le bruit). `juce::ScopedNoDenormals` était déjà la première ligne de `processBlock`.
+- **Moteur : v0.4.0 restauré tel quel** (solveur Newton 20 plaque / 12 grille et garde-fous d'origine, snubber 270 pF pur). La v0.4.1 avait tronqué ces itérations : le son avait changé (fuzz, perte de headroom). Elle est abandonnée.
+- **Unique changement de moteur** : suppression de la « chauffe » du transfo (`PowerAmp::warmUp()` simulait 0,12 s de silence, soit 21 000 échantillons à 4x, à chaque bascule 50/100 W, changement d'oversampling ou reset : pics de 90 à 190 % du budget CPU). Les états initiaux sont déjà le point de repos. Comparaison avec la v0.4.0 sur 3,4 M d'échantillons (Normal et FET, OD on/off, 3 niveaux, 2x/4x/8x, bascules en cours de jeu) : 77 échantillons diffèrent, d'au plus 2,3e-10 (−195 dB par rapport à la crête), soit un arrondi du dernier bit du float. Ce n'est pas identique au bit près, mais c'est inaudible.
+- **Signal Cleaner** (`Source/dsp/SignalTools.h`) : *Rumbling* passe-haut 12 dB/oct (20 Hz = Off à 250 Hz) avant le préampli ; *Harsh* passe-bas 12 dB/oct (4 kHz à 20 kHz = Off) en fin de chaîne. Butterworth, aux fréquences de base (pas sur-échantillonnés).
+- **Noise Gate** en tête de chaîne : seuil −90 dB (Off) à 0 dB, Range 0 à −60 dB. Détecteur de crête (attaque 0,1 ms, relâche 25 ms), hystérésis 4 dB, maintien 25 ms, ouverture à 90 % en 0,6 ms, fermeture douce (~120 ms) sans pompage.
+- **Valeurs par défaut transparentes** : Gate Off, Rumbling 20 Hz, Harsh 20 kHz. À ces valeurs, les trois modules renvoient l'échantillon tel quel (aucun calcul, vérifié par test).
+- **Interface** : le tiroir INTERNALS affiche à gauche la section *SIGNAL CLEANER & GATE* (Rumbling, Harsh, Threshold, Range) et à droite les trimpots internes.
+- À venir (non fait) : optimisation du solveur de Newton. Les essais de la v0.4.1 (plafonds d'itérations réduits, tolérances relâchées) modifiaient le son ; toute future optimisation devra passer un test de différence contre la v0.4.0 sur les deux entrées et à tous les niveaux.
 
 ## Révision v0.4.0 (relecture externe, vérifiée contre le schéma et le code)
 
@@ -117,7 +109,7 @@ Essais sans effet, non retenus : `std::pow` remplacé par une approximation rapi
 
 ![facade](docs/ui-closed.png)
 
-Le bouton **INTERNALS** déploie les trimpots internes (Input Trim, FET Trim, OD Trimmer, PI Balance, Bias, Sag, Output) et le choix d'oversampling. Double-clic sur un bouton : valeur par défaut.
+Le bouton **INTERNALS** déploie la section *Signal Cleaner & Gate* (à gauche) et les trimpots internes (Input Trim, FET Trim, OD Trimmer, PI Balance, Bias, Sag, Output) et le choix d'oversampling. Double-clic sur un bouton : valeur par défaut.
 
 ## Compiler
 

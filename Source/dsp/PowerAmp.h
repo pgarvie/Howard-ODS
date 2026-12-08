@@ -117,9 +117,6 @@ public:
         warmUp();
     }
 
-    // Retour au repos sans recalculer la polarisation (utilisable dans le thread audio).
-    void resetState() { warmUp(); }
-
     // ---- reglages (cadence bloc)
     void setMaster (double pos) noexcept
     {
@@ -323,14 +320,13 @@ private:
     {
         const double rs = 1.5e3 + piRout;
         // etats initiaux plausibles
-        piVk = piVkQ; piEpA = piEpB = kPiEpTarget;
         vb = kVbIdle; eg2 = eg2Idle; epA = epB = epIdle; vl = vlPrev = 0.0; imag = 0.0;
         nfbLp = nfbHp = outLp = outLp2 = 0.0;
         gridPi.prepare (0.02e-6, T, 1.0e3, 1.0e6, 0.0, 0.0);
         gridPa.prepare (0.1e-6, T, rs, 220.0e3, vbias, kPiEpTarget);
         gridPb.prepare (0.1e-6, T, rs, 220.0e3, vbias, kPiEpTarget);
-        // Les etats ci-dessus sont exactement le point de repos : aucune simulation de chauffe necessaire
-        // (verifie : sortie identique bit a bit avec 0,12 s de silence simule).
+        // Les etats ci-dessus sont exactement le point de repos : aucune simulation de "chauffe" necessaire
+        // (v0.4.0 simulait 0,12 s de silence ici ; sortie identique bit a bit, verifie par test).
     }
 
     double fs = 176400.0, T = 1.0 / 176400.0;

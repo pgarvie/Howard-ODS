@@ -43,6 +43,8 @@ PlexisOdsEditor::PlexisOdsEditor (PlexisOdsProcessor& p)
     initKnob (odTrimmer, ids::odTrimmer, true);  initKnob (piBalance, ids::piBalance, true);
     initKnob (bias, ids::biasMa, true);          initKnob (sag, ids::sag, true);
     initKnob (outputLevel, ids::outputLevel, true);
+    initKnob (rumbling, ids::rumbling, true);    initKnob (harsh, ids::harsh, true);
+    initKnob (gateThreshold, ids::gateThresh, true); initKnob (gateRange, ids::gateRange, true);
     osBox.addItemList (juce::StringArray { "2x", "4x", "8x" }, 1);
     osAtt = std::make_unique<ComboAtt> (processor.apvts, ids::oversampling, osBox);
     addChildComponent (osBox);
@@ -88,7 +90,8 @@ void PlexisOdsEditor::initSwitch (Sw& s, const char* id, bool leverUpWhenOn)
 void PlexisOdsEditor::setInternalsOpen (bool open)
 {
     internalsOpen = open;
-    for (auto* k : { &inputTrim, &fetTrim, &odTrimmer, &piBalance, &bias, &sag, &outputLevel })
+    for (auto* k : { &inputTrim, &fetTrim, &odTrimmer, &piBalance, &bias, &sag, &outputLevel,
+                     &rumbling, &harsh, &gateThreshold, &gateRange })
         k->slider.setVisible (open);
     osBox.setVisible (open);
     internalsButton.setButtonText (open ? "INTERNALS  -" : "INTERNALS  +");
@@ -198,17 +201,32 @@ void PlexisOdsEditor::resized()
     buildGrille ((int) grilleRect.getWidth(), (int) grilleRect.getHeight());
     internalsButton.setBounds ((int) grilleRect.getRight() - 140, (int) grilleRect.getBottom() - 34, 124, 24);
 
-    // ---- panneau INTERNALS
-    internalsRect = { 24.0f, 360.0f, (float) kW - 48.0f, 170.0f };
-    const float cellW = (internalsRect.getWidth() - 32.0f) / 8.0f;
+    // ---- tiroir : SIGNAL CLEANER & GATE (gauche) + INTERNALS (droite)
+    cleanerRect   = { 24.0f, 360.0f, 400.0f, 170.0f };
+    internalsRect = { 436.0f, 360.0f, (float) kW - 436.0f - 24.0f, 170.0f };
+    {
+        const float cw = (cleanerRect.getWidth() - 24.0f) / 4.0f;
+        const char* nm[] = { "RUMBLING", "HARSH", "THRESHOLD", "RANGE" };
+        Knob* kk[] = { &rumbling, &harsh, &gateThreshold, &gateRange };
+        for (int i = 0; i < 4; ++i)
+        {
+            const float cx = cleanerRect.getX() + 12.0f + cw * ((float) i + 0.5f);
+            label (nm[i], cx, (int) cleanerRect.getY() + 22, 10.0f, true, 90);
+            kk[i]->slider.setBounds ((int) cx - 40, (int) cleanerRect.getY() + 46, 80, 90);
+        }
+        label ("LOW CUT", cleanerRect.getX() + 12.0f + cw * 0.5f, (int) cleanerRect.getBottom() - 22, 8.0f, false, 80);
+        label ("HIGH CUT", cleanerRect.getX() + 12.0f + cw * 1.5f, (int) cleanerRect.getBottom() - 22, 8.0f, false, 80);
+        label ("NOISE GATE", cleanerRect.getX() + 12.0f + cw * 3.0f, (int) cleanerRect.getBottom() - 22, 8.0f, false, 120);
+    }
+    const float cellW = (internalsRect.getWidth() - 24.0f) / 8.0f;
     const char* names[] = { "INPUT TRIM", "FET TRIM", "OD TRIMMER", "PI BALANCE", "BIAS", "SAG", "OUTPUT", "OVERSAMPLING" };
     Knob* ks[] = { &inputTrim, &fetTrim, &odTrimmer, &piBalance, &bias, &sag, &outputLevel };
     for (int i = 0; i < 8; ++i)
     {
-        const float cx = internalsRect.getX() + 16.0f + cellW * ((float) i + 0.5f);
-        label (names[i], cx, (int) internalsRect.getY() + 22, 10.0f, true, 110);
-        if (i < 7) ks[i]->slider.setBounds ((int) cx - 45, (int) internalsRect.getY() + 44, 90, 90);
-        else       osBox.setBounds ((int) cx - 40, (int) internalsRect.getY() + 70, 80, 26);
+        const float cx = internalsRect.getX() + 12.0f + cellW * ((float) i + 0.5f);
+        label (names[i], cx, (int) internalsRect.getY() + 22, 9.0f, true, (int) cellW);
+        if (i < 7) ks[i]->slider.setBounds ((int) cx - 40, (int) internalsRect.getY() + 46, 80, 90);
+        else       osBox.setBounds ((int) cx - 36, (int) internalsRect.getY() + 70, 72, 26);
     }
     if (! internalsOpen) texts.erase (std::remove_if (texts.begin(), texts.end(),
         [this] (const Text& t) { return t.r.getY() >= (int) internalsRect.getY(); }), texts.end());
@@ -302,7 +320,9 @@ void PlexisOdsEditor::paint (juce::Graphics& g)
     if (internalsOpen)
     {
         g.setColour (juce::Colour (0xff0b0b0d));
+        g.fillRoundedRectangle (cleanerRect, 12.0f);
         g.fillRoundedRectangle (internalsRect, 12.0f);
+        drawSection (g, cleanerRect, "SIGNAL CLEANER & GATE");
         drawSection (g, internalsRect, "INTERNAL TRIMPOTS  (SERVICE)");
         for (const auto& t : texts)
             if (t.r.getY() >= (int) internalsRect.getY())
