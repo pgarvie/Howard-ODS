@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PlexisODS VERSION 0.4.0 LANGUAGES C CXX)
+project(PlexisODS VERSION 0.4.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,13 +11,20 @@ endif()
 option(ODS_BUILD_TESTS  "Construire les tests DSP (sans JUCE)" ON)
 option(ODS_BUILD_PLUGIN "Construire le plugin JUCE (telecharge JUCE)" ON)
 option(ODS_BUILD_STANDALONE "Ajouter le format Standalone" OFF)
+option(ODS_AVX2 "Compiler avec /arch:AVX2 (MSVC) ou -mavx2 -mfma ; aucun gain mesure sur ce solveur sequentiel, et plante sur un CPU sans AVX2" OFF)
 
 # Flags d'optimisation Release : -O3 (GCC/Clang), /O2 /fp:fast (MSVC)
 function(ods_set_flags target)
     if(MSVC)
         target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:/O2 /fp:fast> /permissive- /Zc:__cplusplus)
+        if(ODS_AVX2)
+            target_compile_options(${target} PRIVATE /arch:AVX2)
+        endif()
     else()
         target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-O3>)
+        if(ODS_AVX2)
+            target_compile_options(${target} PRIVATE -mavx2 -mfma)
+        endif()
     endif()
 endfunction()
 
@@ -46,6 +53,7 @@ if(ODS_BUILD_PLUGIN)
 
     juce_add_plugin(PlexisODS
         COMPANY_NAME "PLEXIS Labs"
+        BUNDLE_ID com.plexislabs.plexisods
         PLUGIN_MANUFACTURER_CODE Plxs
         PLUGIN_CODE OdS1
         FORMATS ${ODS_FORMATS}

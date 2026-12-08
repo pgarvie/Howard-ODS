@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <random>
 #include <string>
@@ -520,6 +521,60 @@ static void testEngineAndCpu()
     }
 }
 
+// ---------------------------------------------------------------------------
+//  [9] Temps reel : remises a zero legeres, bascules sans calcul lourd
+// ---------------------------------------------------------------------------
+static void testRealtime()
+{
+    std::printf ("[10] Temps reel : soft reset, bascule 50/100 W, plafond de Newton\n");
+    const double fs = 176400.0;
+    auto drive = [] (double t) { return 0.3 * std::sin (2.0 * kPi * 196.0 * t) + 0.1 * std::sin (2.0 * kPi * 2800.0 * t); };
+
+    {   // un soft reset apres un fort signal redonne exactement le comportement d'un etage neuf
+        PreampSection a, b; PreampParams pp; pp.volume = 0.7; pp.odOn = true; pp.fetInput = true;
+        a.prepare (fs); b.prepare (fs); a.setParams (pp); b.setParams (pp); a.snapControls(); b.snapControls();
+        for (int i = 0; i < 20000; ++i) a.process (3.0 * drive (i / fs));      // sature fort, etats deplaces
+        a.softReset();
+        double maxd = 0, pk = 0;
+        for (int i = 0; i < 20000; ++i)
+        {
+            const double x = 0.2 * drive (i / fs);
+            const double ya = a.process (x), yb = b.process (x);
+            maxd = std::max (maxd, std::fabs (ya - yb)); pk = std::max (pk, std::fabs (yb));
+        }
+        std::printf ("    preampli : ecart soft reset / neuf = %.2e V (crete %.1f V)\n", maxd, pk);
+        CHECK (maxd < 1.0e-6 * pk + 1.0e-9, "soft reset preampli : ecart %g", maxd);
+    }
+    {   // puissance : resetState = prepare, sans resimulation
+        PowerAmp a, b; a.prepare (fs); b.prepare (fs); a.setMaster (0.8); b.setMaster (0.8);
+        for (int i = 0; i < 30000; ++i) a.process (40.0 * drive (i / fs));
+        a.resetState();
+        double maxd = 0;
+        for (int i = 0; i < 20000; ++i) { const double x = 5.0 * drive (i / fs); maxd = std::max (maxd, std::fabs (a.process (x) - b.process (x))); }
+        std::printf ("    puissance : ecart resetState / neuf = %.2e\n", maxd);
+        CHECK (maxd < 1.0e-9, "resetState puissance : ecart %g", maxd);
+    }
+    {   // bascule 50 W : silence parfaitement stable juste apres (plus de chauffe simulee)
+        PowerAmp p; p.prepare (fs); p.setMaster (0.5); p.setHalfPower (true);
+        double pk = 0, dv = 0; const double vb0 = p.supplyVoltage();
+        for (int i = 0; i < int (0.3 * fs); ++i) { pk = std::max (pk, std::fabs (p.process (0.0))); dv = std::max (dv, std::fabs (p.supplyVoltage() - vb0)); }
+        std::printf ("    apres bascule 50 W : sortie au silence %.1e, derive B+ %.1e V\n", pk, dv);
+        CHECK (pk < 1.0e-6 && dv < 1.0e-3, "repos stable apres bascule (%g, %g)", pk, dv);
+    }
+    {   // le moteur complet survit a une entree geante / NaN (garde-fou leger)
+        ods::dsp::AmpEngine e; e.prepare (48000.0, 2); AmpParams ap; e.setParams (ap);
+        std::vector<float> in (4800, 1.0e6f), out (4800), sil (48000, 0.0f), o2 (48000);
+        e.processBlock (in.data(), out.data(), int (in.size()));
+        in[10] = std::numeric_limits<float>::quiet_NaN();
+        e.processBlock (in.data(), out.data(), int (in.size()));
+        e.processBlock (sil.data(), o2.data(), int (sil.size()));
+        double tail = 0; bool fin = true;
+        for (size_t i = 24000; i < o2.size(); ++i) { tail = std::max (tail, double (std::fabs (o2[i]))); fin = fin && std::isfinite (o2[i]); }
+        std::printf ("    entree geante + NaN : sortie finie = %d, queue apres 0,5 s = %.1e\n", int (fin), tail);
+        CHECK (fin && tail < 1.0e-3, "recuperation apres entree geante (%g)", tail);
+    }
+}
+
 int main()
 {
     std::printf ("=== PLEXIS ODS : tests du coeur DSP ===\n");
@@ -532,6 +587,7 @@ int main()
     testStability();
     testPowerAmp();
     testEngineAndCpu();
+    testRealtime();
     std::printf ("\n=== %d verifications reussies, %d echecs ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

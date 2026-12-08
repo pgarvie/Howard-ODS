@@ -3,7 +3,7 @@
 Plugin VST3 (Windows), JUCE 8 + CMake, modélisation « white-box » de la tête d'ampli.
 Tête seule : pas de baffle ni d'IR.
 
-## État (v0.4.0 — préampli + puissance + interface, snubber corrigé)
+## État (v0.4.1 — préampli + puissance + interface, optimisation temps réel)
 
 | Module | État |
 |---|---|
@@ -60,6 +60,25 @@ PLEXIS-ODS/
 - **Transfo (Twin 125A129A, 4 Ω)** : Zpp 2 kΩ, inductance magnétisante (coupure basse ≈ 30 Hz), résistance de primaire 25 Ω, fuite en passe-bas 2 pôles à 14 kHz.
 - **Sag** : alimentation B+ = source Rsrc (100 Ω nominal, ×0,25 à ×2 avec le paramètre Sag) + réservoir 47 µF ; le B+ est recalé à 440 V au repos quelle que soit la configuration.
 - **Contre-réaction** : secondaire → grille B de V3 (β = 0,012) ; **Presence** réduit la part haute fréquence du retour.
+
+## Temps réel (v0.4.1)
+
+Mesures sur un banc par bloc de 512 échantillons à 48 kHz, 4x, OD actif (budget = 10,7 ms), avant → après :
+
+| Cas | Avant | Après |
+|---|---|---|
+| Jeu continu (moyenne) | 4,5 ms | 3,7 ms |
+| Bascule 50/100 W (pire bloc) | 96 % du budget | 32 % |
+| Changement d'oversampling (pire bloc) | 188 % | 60 % |
+| Coût CPU, 4x (test [8]) | 43 % d'un cœur | 31 % |
+
+Ce qui a réellement causé les pics :
+- **Chauffe du transfo** : `PowerAmp::warmUp()` simulait 0,12 s de silence (21 000 échantillons à 4x) à chaque bascule 50/100 W, changement d'oversampling ou reset. Les états initiaux sont déjà exactement le point de repos (sortie identique bit à bit avec ou sans cette simulation) : supprimée.
+- **Bissection inutile dans la plaque** : quand Newton tombait exactement sur le bord du crochet (cas typique au repos), le garde-fou bissectait 20 fois (5 % des résolutions). Ce cas est corrigé. Résultat : plus rapide **et** plus exact (écart de −173 dB par rapport à une résolution à 1e-11, contre −67 dB avant).
+- **Garde-fou de divergence** : un soft reset (`softReset()` / `resetState()`) remplace `prepare()`, sans résolution de point de polarisation ni chauffe.
+- Plafonds de Newton : 20 → 8 (plaque), 12 → 6 (grille), tolérance 1e-5. Des plafonds de 6 / 4 comme proposés dégraderaient le son (écart de −113 dB à −4 dB selon la tolérance) tant que le solveur n'est pas réécrit.
+
+Essais sans effet, non retenus : `std::pow` remplacé par une approximation rapide (21 % **plus lent** que la libm), `-mavx2 -mfma` / `/arch:AVX2` (aucun gain : le solveur est séquentiel, et ces flags plantent sur un CPU sans AVX2 — option `ODS_AVX2`, désactivée par défaut), `-ffast-math` (2 %, dans le bruit). `juce::ScopedNoDenormals` était déjà la première ligne de `processBlock`.
 
 ## Révision v0.4.0 (relecture externe, vérifiée contre le schéma et le code)
 

@@ -20,6 +20,7 @@ inline bool isFiniteValue (double x) noexcept
     return (std::bit_cast<std::uint64_t> (x) & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
 }
 
+
 inline double clampd (double x, double lo, double hi) noexcept { return x < lo ? lo : (x > hi ? hi : x); }
 inline double lerp (double a, double b, double t) noexcept { return a + (b - a) * t; }
 

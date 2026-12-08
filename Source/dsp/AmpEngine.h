@@ -81,7 +81,7 @@ public:
             if (! isFiniteValue (y) || std::fabs (y) > 1.0e3)
             {
                 // Garde-fou : divergence numerique -> reinitialisation douce.
-                os.reset(); preamp.prepare (os.osRate()); power.prepare (os.osRate()); setParams (params);
+                os.reset(); preamp.softReset(); power.resetState();
                 y = 0.0;
             }
             out[i] = float (y * outGain);
