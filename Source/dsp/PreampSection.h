@@ -72,7 +72,7 @@ public:
         TriodeStageConfig o;
         o.Rp = 100.0e3; o.Rk = 1.5e3; o.Ck = 4.7e-6; o.epTarget = 200.0;
         o.Cgk = 4.0e-12; o.Cgp = 1.7e-12; o.Cpl = 8.0e-12;
-        o.Csn = 270.0e-12; o.Rsn = 1.0e3;    // snubber de plaque : 270 pF + 1k (X5F)
+        o.Csn = 270.0e-12; o.Rsn = 0.0;      // snubber : condensateur pur 270 pF, "1k" = tension nominale 1 kV (X5F)
 
         TriodeStageConfig oa = o;  oa.Cc = 0.01e-6;  oa.Rl = 200.0e3;   // 100k serie + Level 100kA
         v2a.prepare (oa, fs, 110.0e3);

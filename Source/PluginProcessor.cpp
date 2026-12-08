@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 PlexisOdsProcessor::PlexisOdsProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -88,8 +89,7 @@ void PlexisOdsProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
 
 juce::AudioProcessorEditor* PlexisOdsProcessor::createEditor()
 {
-    // Editeur generique provisoire : le LookAndFeel Chicken-Head fait partie de l'etape suivante.
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new PlexisOdsEditor (*this);
 }
 
 void PlexisOdsProcessor::getStateInformation (juce::MemoryBlock& dest)

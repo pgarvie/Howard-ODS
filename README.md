@@ -1,20 +1,20 @@
 # PLEXIS ODS — amplificateur à lampes (schéma #124, 1984)
 
-Plugin VST3 (Windows, macOS) et AU (macOS), JUCE 8 + CMake, modélisation « white-box » de la tête d'ampli.
+Plugin VST3 (Windows), JUCE 8 + CMake, modélisation « white-box » de la tête d'ampli.
 Tête seule : pas de baffle ni d'IR.
 
-## État (v0.2.0 — préampli + étage de puissance)
+## État (v0.4.0 — préampli + puissance + interface, snubber corrigé)
 
 | Module | État |
 |---|---|
-| Build CMake + CI GitHub Actions (Win MSVC, macOS Universal) | fait |
+| Build CMake + CI GitHub Actions (Windows MSVC, VST3 seulement) | fait |
 | Entrées Normal / FET (JFET, 12 V) | fait |
 | V1A, tonestack (Rock/Jazz, Bright, Deep, PAB), Volume, V1B | fait |
 | Overdrive V2A/V2B, snubbers 270 pF, relais OD | fait |
 | Oversampling polyphase demi-bande 2x/4x/8x | fait |
 | APVTS complet (y compris paramètres de l'étage de puissance) | fait |
 | Étage de puissance : V3 (paire à queue commune, PI Balance), 4x 6L6GC (bias, écrans 470R, 50/100 W), transfo de sortie, contre-réaction + Presence, sag du B+ | fait (`PowerAmp.h`) |
-| Interface (LookAndFeel Chicken-Head) | **à faire** (éditeur générique provisoire) |
+| Interface : façade noire, chicken-heads blancs, mini-switchs chromés, voyants, panneau INTERNALS (trimpots, oversampling) | fait (`PluginEditor`, `UI/OdsLookAndFeel.h`) |
 
 ## Arborescence
 
@@ -23,8 +23,11 @@ PLEXIS-ODS/
 ├─ CMakeLists.txt
 ├─ .github/workflows/build.yml
 ├─ tools/derive_tonestack.py        # dérivation symbolique (sympy) du tonestack
+├─ docs/                            # captures de l'interface
 ├─ Source/
 │  ├─ PluginProcessor.h/.cpp        # APVTS + graphe audio
+│  ├─ PluginEditor.h/.cpp           # façade
+│  ├─ UI/OdsLookAndFeel.h           # chicken-heads, switchs, voyants (vectoriel)
 │  ├─ Parameters.h
 │  └─ dsp/                          # 100 % indépendant de JUCE
 │     ├─ DspCommon.h                # utilitaires, IIR bilinéaire, condensateurs trapézoïdaux
@@ -35,6 +38,7 @@ PLEXIS-ODS/
 │     ├─ PreampSection.h            # chaîne V1A → tonestack → V1B → OD
 │     ├─ PowerAmp.h                 # V3 + 6L6GC + transfo + NFB + sag
 │     └─ AmpEngine.h
+├─ tools/EditorSnapshot.cpp         # rend l'interface en PNG (option ODS_BUILD_SNAPSHOT)
 └─ Tests/DspTests.cpp               # signaux synthétiques, code retour pour la CI
 ```
 
@@ -46,7 +50,7 @@ PLEXIS-ODS/
 - **PAB** : les références de masse Bass/Middle passent à 22 MΩ (les 22M du schéma). Aucun boost artificiel : la perte d'insertion disparaît et V1A voit une charge de ~1,08 MΩ au lieu de ~125 k.
 - **Volume** 1MA (taper A), **Bright** 300 pF sur la partie haute, **Deep** = réseau 270k + (0,01 µF // 1M) + 10k vers la masse.
 - **V1B** : 220k // 500 pF en entrée, retour plaque→grille 4×10 M (effet Miller résistif).
-- **OD** : 220k → trimmer 100k → 68k → V2A → 100k/Level 100kA → 180k → V2B → 150k/Ratio 100kB, snubbers 270 pF/1 k aux deux plaques.
+- **OD** : 220k → trimmer 100k → 68k → V2A → 100k/Level 100kA → 180k → V2B → 150k/Ratio 100kB, snubbers 270 pF (condensateur pur, sans résistance) aux deux plaques.
 
 ## Étage de puissance (modélisation)
 
@@ -56,6 +60,19 @@ PLEXIS-ODS/
 - **Transfo (Twin 125A129A, 4 Ω)** : Zpp 2 kΩ, inductance magnétisante (coupure basse ≈ 30 Hz), résistance de primaire 25 Ω, fuite en passe-bas 2 pôles à 14 kHz.
 - **Sag** : alimentation B+ = source Rsrc (100 Ω nominal, ×0,25 à ×2 avec le paramètre Sag) + réservoir 47 µF ; le B+ est recalé à 440 V au repos quelle que soit la configuration.
 - **Contre-réaction** : secondaire → grille B de V3 (β = 0,012) ; **Presence** réduit la part haute fréquence du retour.
+
+## Révision v0.4.0 (relecture externe, vérifiée contre le schéma et le code)
+
+| Point proposé | Verdict |
+|---|---|
+| Snubber « 270p X5F 1k » : condensateur pur | **Appliqué.** Le schéma dessine un seul condensateur ; « 1k » est la tension nominale (1 kV). `Rsn = 0`. |
+| Sensibilité d'entrée (« 8 V ») | **Non retenu.** Les 8 V sont l'entrée de l'étage de puissance, pas celle de l'ampli. Mesure : guitare 0,3 V crête, Volume 5 → ~32 V crête en sortie de préampli (Volume 7 → ~68 V), soit 4 à 8 fois la pleine puissance. Augmenter le gain aggraverait la distorsion en clean. |
+| Suppression des facteurs 0,5 et 0,4 | **Non retenu.** Ce sont les diviseurs réels du schéma : Level (100k série + pot 100k) et Ratio (150k + pot 100k). |
+| Formule du trimmer OD | **Non retenu.** Le schéma montre 220k → pot 100k complet à la masse, curseur → 68k ; le code l'applique déjà. |
+| Trimmer OD à 0,25 | **Non vérifié** (aucune source trouvée) ; défaut inchangé. |
+| Cc de V1A = 50 nF | **Non retenu.** Le schéma n'a aucun condensateur de liaison à la plaque de V1A (elle attaque directement C1/C2/C3) ; 22 µF est un simple blocage DC du modèle. |
+| Tapers | Level (100kA), Ratio (100kB), Volume et Master (A) sont déjà conformes. Treble en A : un seul forum le mentionne ; Bass inconnu. **Inchangé**, à décider à l'oreille. |
+| Rock/Jazz « 100k + 5 nF » | **Non retenu** : absent du schéma et des sources consultées (les valeurs varient selon les amplis). |
 
 ## Hypothèses à valider (non lisibles ou non fournies par le schéma)
 
@@ -77,6 +94,12 @@ PLEXIS-ODS/
 - Puissance : B+ 440 V, Vbias −47,5 V pour 33,5 mA/tube ; pleine puissance (≈ 350 V crête au primaire) atteinte vers 8 V d'entrée ; 50 W : −4,5 dB en tension ; sag de ≈ 100 V en attaque soutenue avec Sag 100 %, retour à 440 V en moins de 250 ms ; Presence : +5 dB d'aigus entre 0 et 10.
 - Coût CPU (48 kHz, OD actif, chaîne complète, un cœur) : 2x ≈ 21 %, 4x ≈ 43 %, 8x ≈ 86 %. Latence : 30 / 34 / 36 échantillons. Si le CPU est limité, utiliser 2x.
 
+## Interface
+
+![facade](docs/ui-closed.png)
+
+Le bouton **INTERNALS** déploie les trimpots internes (Input Trim, FET Trim, OD Trimmer, PI Balance, Bias, Sag, Output) et le choix d'oversampling. Double-clic sur un bouton : valeur par défaut.
+
 ## Compiler
 
 ```
@@ -84,7 +107,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target OdsDspTests && ./build/OdsDspTests
 cmake --build build --target PlexisODS_VST3
 ```
-Sur GitHub : un push suffit ; les artifacts zippés (Windows VST3, macOS VST3 + AU Universal) apparaissent dans l'onglet Actions.
+Sur GitHub : un push suffit ; l artifact zippé (Windows VST3) apparaissent dans l'onglet Actions.
 
 Régénérer le tonestack : `python3 tools/derive_tonestack.py --check` (sympy, numpy).
 
